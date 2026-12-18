@@ -65,6 +65,9 @@ func TestValidateRequestHandlerPerf(t *testing.T) {
 	if _, ok := os.LookupEnv("ISTRAVIS"); ok {
 		t.Skip("travis doesn't like perf tests, skipping")
 	}
+	if _, ok := os.LookupEnv("SKIPPERFTEST"); ok {
+		t.Skip("skipping performance tests")
+	}
 
 	setUp("/config/testing/handler_email.yml")
 	user := &structs.User{Username: "testuser", Email: "test@example.com", Name: "Test Name"}
@@ -132,7 +135,7 @@ func TestValidateRequestHandlerWithGroupClaims(t *testing.T) {
 	setUp("/config/testing/handler_claims.yml")
 
 	customClaims := structs.CustomClaims{
-		Claims: map[string]interface{}{
+		Claims: map[string]any{
 			"sub": "f:a95afe53-60ba-4ac6-af15-fab870e72f3d:mrtester",
 			"groups": []string{
 				"Website Users",

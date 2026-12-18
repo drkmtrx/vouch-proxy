@@ -16,12 +16,12 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	jwt "github.com/golang-jwt/jwt"
+	jwt "github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
 
 	"github.com/vouch/vouch-proxy/pkg/cfg"
@@ -34,18 +34,18 @@ const comma = ","
 // VouchClaims jwt Claims specific to vouch
 type VouchClaims struct {
 	Username     string `json:"username"`
-	CustomClaims map[string]interface{}
+	CustomClaims map[string]any
 	PAccessToken string
 	PIdToken     string
-	jwt.StandardClaims
+	jwt.RegisteredClaims
 }
 
-// StandardClaims jwt.StandardClaims implementation
-var StandardClaims jwt.StandardClaims
+// RegisteredClaims jwt.RegisteredClaims implementation
+var RegisteredClaims jwt.RegisteredClaims
 
 var logger *zap.Logger
 var log *zap.SugaredLogger
-var aud string
+var aud []string
 
 // Configure see main.go configure()
 func Configure() {
@@ -53,14 +53,14 @@ func Configure() {
 	logger = cfg.Logging.FastLogger
 	cacheConfigure()
 	aud = audience()
-	StandardClaims = jwt.StandardClaims{
+	RegisteredClaims = jwt.RegisteredClaims{
 		Issuer:   cfg.Cfg.JWT.Issuer,
 		Audience: aud,
 	}
 }
 
 // `aud` of the issued JWT https://tools.ietf.org/html/rfc7519#section-4.1.3
-func audience() string {
+func audience() []string {
 	aud := make([]string, 0)
 	// TODO: the Sites that end up in the JWT come from here
 	// if we add fine grain ability (ACL?) to the equation
@@ -71,7 +71,7 @@ func audience() string {
 	if cfg.Cfg.Cookie.Domain != "" {
 		aud = append(aud, cfg.Cfg.Cookie.Domain)
 	}
-	return strings.Join(aud, comma)
+	return aud
 }
 
 // NewVPJWT issue a signed Vouch Proxy JWT for a user
@@ -83,11 +83,11 @@ func NewVPJWT(u structs.User, customClaims structs.CustomClaims, ptokens structs
 		customClaims.Claims,
 		ptokens.PAccessToken,
 		ptokens.PIdToken,
-		StandardClaims,
+		RegisteredClaims,
 	}
 
 	claims.Audience = aud
-	claims.ExpiresAt = time.Now().Add(time.Minute * time.Duration(cfg.Cfg.JWT.MaxAge)).Unix()
+	claims.ExpiresAt = jwt.NewNumericDate(time.Now().Add(time.Minute * time.Duration(cfg.Cfg.JWT.MaxAge)))
 
 	// https://github.com/vouch/vouch-proxy/issues/287
 	if cfg.Cfg.Headers.AccessToken == "" {
@@ -101,7 +101,7 @@ func NewVPJWT(u structs.User, customClaims structs.CustomClaims, ptokens structs
 	// https://godoc.org/github.com/golang-jwt/jwt#NewWithClaims
 	token := jwt.NewWithClaims(jwt.GetSigningMethod(cfg.Cfg.JWT.SigningMethod), claims)
 	// log.Debugf("token: %v", token)
-	log.Debugf("token created, expires: %d diff from now: %d", claims.StandardClaims.ExpiresAt, claims.StandardClaims.ExpiresAt-time.Now().Unix())
+	log.Debugf("token created, expires: %d diff from now: %d", claims.RegisteredClaims.ExpiresAt, claims.RegisteredClaims.ExpiresAt.Unix()-time.Now().Unix())
 
 	key, err := cfg.SigningKey()
 	if err != nil {
@@ -110,17 +110,18 @@ func NewVPJWT(u structs.User, customClaims structs.CustomClaims, ptokens structs
 
 	ss, err := token.SignedString(key)
 	if ss == "" || err != nil {
-		return "", fmt.Errorf("New JWT: signed token error: %s", err)
+		return "", fmt.Errorf("new JWT: signed token error: %s", err)
 	}
 	if cfg.Cfg.JWT.Compress {
 		ss, err = compressAndEncodeTokenString(ss)
 		if ss == "" || err != nil {
-			return "", fmt.Errorf("New JWT: compressed token error: %w", err)
+			return "", fmt.Errorf("new JWT: compressed token error: %w", err)
 		}
 	}
 	return ss, nil
 }
 
+// TODO: is this dead code?
 // SiteInToken searches does the token contain the site?
 func SiteInToken(site string, token *jwt.Token) bool {
 	if claims, ok := token.Claims.(*VouchClaims); ok {
@@ -137,7 +138,12 @@ func SiteInToken(site string, token *jwt.Token) bool {
 func ParseTokenString(tokenString string) (*jwt.Token, error) {
 	log.Debugf("tokenString length: %d", len(tokenString))
 	if cfg.Cfg.JWT.Compress {
-		tokenString = decodeAndDecompressTokenString(tokenString)
+		decompressedTokenString, err := decodeAndDecompressTokenString(tokenString)
+		if err != nil {
+			log.Debugf("Error decompressing token: %v", err)
+			return nil, err
+		}
+		tokenString = decompressedTokenString
 		log.Debugf("decompressed tokenString length %d", len(tokenString))
 	}
 
@@ -146,10 +152,10 @@ func ParseTokenString(tokenString string) (*jwt.Token, error) {
 		log.Errorf("%s", err)
 	}
 
-	return jwt.ParseWithClaims(tokenString, &VouchClaims{}, func(token *jwt.Token) (interface{}, error) {
+	return jwt.ParseWithClaims(tokenString, &VouchClaims{}, func(token *jwt.Token) (any, error) {
 		// return jwt.ParseWithClaims(tokenString, &VouchClaims{}, func(token *jwt.Token) (interface{}, error) {
 		if token.Method != jwt.GetSigningMethod(cfg.Cfg.JWT.SigningMethod) {
-			return nil, fmt.Errorf("Unexpected signing method: %v", token.Header["alg"])
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 
 		return key, nil
@@ -158,11 +164,16 @@ func ParseTokenString(tokenString string) (*jwt.Token, error) {
 }
 
 // SiteInAudience does the claim contain the value?
-func (claims *VouchClaims) SiteInAudience(site string) bool {
-	for _, s := range strings.Split(aud, comma) {
-		if strings.Contains(site, s) {
-			log.Debugf("site %s is found for claims.Audience %s", site, s)
-			return true
+func (claims *VouchClaims) SiteInAudience(s string) bool {
+	log.Debugf("claims.Audience: %+v", claims.Audience)
+	for _, a := range claims.Audience {
+		// jwt/v4 serialized the audience as a comma-separated string;
+		// jwt/v5 deserializes that into a single-element []string.
+		for d := range strings.SplitSeq(a, comma) {
+			if s == d || strings.HasSuffix(s, "."+d) {
+				log.Debugf("site %s is found for claims.Audience %s", s, d)
+				return true
+			}
 		}
 	}
 	return false
@@ -179,25 +190,30 @@ func PTokenClaims(ptoken *jwt.Token) (*VouchClaims, error) {
 	return ptokenClaims, nil
 }
 
-func decodeAndDecompressTokenString(encgzipss string) string {
+const maxDecompressedJWTSize = 1 << 20 // 1 MiB
+
+func decodeAndDecompressTokenString(encgzipss string) (string, error) {
 	var gzipss []byte
 	// gzipss, err := url.QueryUnescape(encgzipss)
 	gzipss, err := base64.URLEncoding.DecodeString(encgzipss)
 	if err != nil {
-		log.Debugf("Error in Base64decode: %v", err)
+		return "", fmt.Errorf("Error in Base64decode: %w", err)
 	}
 
 	breader := bytes.NewReader(gzipss)
 	zr, err := gzip.NewReader(breader)
 	if err != nil {
-		log.Debugf("Error reading gzip data: %v", err)
-		return ""
+		return "", fmt.Errorf("Error reading gzip data: %w", err)
 	}
-	if err := zr.Close(); err != nil {
-		log.Debugf("Error decoding token: %v", err)
+	defer zr.Close()
+	ss, err := io.ReadAll(io.LimitReader(zr, maxDecompressedJWTSize+1))
+	if err != nil {
+		return "", fmt.Errorf("Error decoding token: %w", err)
 	}
-	ss, _ := ioutil.ReadAll(zr)
-	return string(ss)
+	if len(ss) > maxDecompressedJWTSize {
+		return "", fmt.Errorf("decompressed JWT exceeds maximum size of %d bytes", maxDecompressedJWTSize)
+	}
+	return string(ss), nil
 }
 
 func compressAndEncodeTokenString(ss string) (string, error) {

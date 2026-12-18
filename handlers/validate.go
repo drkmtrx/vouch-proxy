@@ -20,6 +20,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/vouch/vouch-proxy/pkg/cfg"
+	"github.com/vouch/vouch-proxy/pkg/domains"
 	"github.com/vouch/vouch-proxy/pkg/jwtmanager"
 	"github.com/vouch/vouch-proxy/pkg/responses"
 )
@@ -51,7 +52,7 @@ func ValidateRequestHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !cfg.Cfg.AllowAllUsers {
-		if !claims.SiteInAudience(r.Host) {
+		if !claims.SiteInAudience(r.Host) || domains.Matches(r.Host) == "" {
 			send401or200PublicAccess(w, r,
 				fmt.Errorf("http header 'Host: %s' not authorized for configured `vouch.domains` (is Host being sent properly?)", r.Host))
 			return
@@ -82,9 +83,6 @@ func ValidateRequestHandler(w http.ResponseWriter, r *http.Request) {
 		responses.OK200(w, r)
 	}
 
-	// TODO
-	// parse the jwt and see if the claim is valid for the domain
-
 }
 
 func generateCustomClaimsHeaders(w http.ResponseWriter, claims *jwtmanager.VouchClaims) {
@@ -97,7 +95,7 @@ func generateCustomClaimsHeaders(w http.ResponseWriter, claims *jwtmanager.Vouch
 				// Check for matching claim
 				if claim == k {
 					log.Debugf("Found matching claim key: %s", k)
-					if val, ok := v.([]interface{}); ok {
+					if val, ok := v.([]any); ok {
 						strs := make([]string, len(val))
 						for i, v := range val {
 							strs[i] = fmt.Sprintf("\"%s\"", v)

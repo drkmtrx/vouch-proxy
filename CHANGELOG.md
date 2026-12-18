@@ -4,6 +4,73 @@
 
 Coming soon! Please document any work in progress here as part of your PR. It will be moved to the next tag when released.
 
+## v0.51.0
+
+- config `tls.profile`: for the `intermediate` TLS v1.2 profile, remove explicit preferences for cipher suites and curves [and use Go's defaults](https://github.com/vouch/vouch-proxy/pull/620) HT @sadiash
+
+This is with an eye towards allowing post quantum and other improvements to go's `tls` package to be seeemlessly integrated.  Same for `old` TLS v1.0.
+
+Best practice is still to not set this and allow Vouch Proxy's tls configuration to default to `modern` TLS v1.3 (which also relies on upstream `go tls` defaults)
+
+## v0.50.0
+
+- avoid potential gzip compression bomb
+
+## v0.49.2
+
+- [improve multipart cookie checks](https://github.com/vouch/vouch-proxy/issues/615) (even better) HT @kanywst 
+
+## v0.49.1
+
+- upgrade `golang.org/x/net` to `v0.59.0` and other module upgrades
+
+## v0.49.0
+
+- upgrade golang to `v1.27` from `v1.26`
+- updates suggested by `go fix`
+
+## v0.48.0 SECURITY UPDATE
+
+- fixes [Unbounded Multipart Cookie Allocation DoS in vouch-proxy](https://github.com/vouch/vouch-proxy/security/advisories/GHSA-qqff-5854-px68) 
+  - improve checks of the number of parts of multipart cookies
+  - set limit of number of cookie parts
+
+## v0.47.2
+
+- fix [#608](https://github.com/vouch/vouch-proxy/issues/608) accomodating golang-jwt/jwt/v5 audience string format - HT @macourteau
+
+## v0.47.1
+
+- set Cookie.Expires to Jan 1 1970 to delete the VP cookie in a manner most browsers will comply with
+
+## v0.47.0
+
+- improve host check against jwt audience claim
+- upgrade to github.com/golang-jwt/jwt/v5
+
+## v0.46.0
+
+- upgrade golang to `v1.26` from `v1.23`
+
+## v0.45.0
+
+- Implement a Discord provider that uses `Username` as the username to match against in the `whiteList` config
+  - Or uses `Username#Discriminator` if the Discriminator is present
+  - Or uses ID if `discord_use_ids` is set
+
+## v0.44.0
+
+- migrate to github.com/golang-jwt/jwt/v4
+
+## v0.43.0
+
+- support multi-platform / multi-arch builds for published Docker images including `linux/amd64` and `linux/arm64`
+
+## v0.42.0
+
+- [fix auth to github](https://github.com/vouch/vouch-proxy/pull/601)
+- cleanup of minor issues flagged by gostaticcheck
+
 ## v0.41.0
 
 - upgrade golang to `v1.23` from `v1.22`

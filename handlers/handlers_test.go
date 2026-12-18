@@ -17,7 +17,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"golang.org/x/oauth2"
 
 	"github.com/vouch/vouch-proxy/pkg/cfg"
 	"github.com/vouch/vouch-proxy/pkg/cookie"
@@ -27,9 +26,9 @@ import (
 	"github.com/vouch/vouch-proxy/pkg/structs"
 )
 
-var (
-	token = &oauth2.Token{AccessToken: "123"}
-)
+// var (
+// 	token = &oauth2.Token{AccessToken: "123"}
+// )
 
 // setUp load config file and then call Configure() for dependent packages
 func setUp(configFile string) {
@@ -140,11 +139,11 @@ func init() {
 	// log.SetLevel(log.DebugLevel)
 
 	lc = jwtmanager.VouchClaims{
-		Username:       u1.Username,
-		CustomClaims:   customClaims.Claims,
-		PAccessToken:   t1.PAccessToken,
-		PIdToken:       t1.PIdToken,
-		StandardClaims: jwtmanager.StandardClaims,
+		Username:         u1.Username,
+		CustomClaims:     customClaims.Claims,
+		PAccessToken:     t1.PAccessToken,
+		PIdToken:         t1.PIdToken,
+		RegisteredClaims: jwtmanager.RegisteredClaims,
 	}
 	json.Unmarshal([]byte(claimjson), &customClaims.Claims)
 }
